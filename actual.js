@@ -32,12 +32,12 @@ put('simulationFootnote',fresh?'ACTUAL TELEMETRY • COMMANDS ONLY • NO REMOTE
 put('pipelineSubtitle',fresh?'(actual hardware · commanded states)':'(offline / waiting)');
 $('.kpi:first-child .kpi-name').textContent='Metered volume';
 put('volumeVal',fmt(value.volume_l,3)+(last?' L':''));
-put('volumeDesc','Cumulative flow since boot');
+put('volumeDesc','Cumulative flow since boot'+(last&&!fresh?' (stale)':''));
 put('levelName','Tank water level');put('levelVal',fmt(value.level)+(Number.isFinite(value.level)?' %':''));
 put('levelDesc',last?'Latest sample'+(fresh?'':' (stale)'):'No hardware sample');
 put('uptimeVal',fmt(value.normal_pct)+(last?'%':''));
-put('normalDesc','Normal time since boot');
-put('isolationVal',duration(value.isolation_s));put('isolationDesc','Closed command since boot (m:s)');
+put('normalDesc','Normal time since boot'+(last&&!fresh?' (stale)':''));
+put('isolationVal',duration(value.isolation_s));put('isolationDesc','Closed command since boot (m:s)'+(last&&!fresh?' (stale)':''));
 const level=fresh?value.level:null;
 $('#tankWater').style.height=(Number.isFinite(level)?level:0)+'%';
 $('#tankWater').style.background=Number.isFinite(level)&&level<=20?'linear-gradient(0deg,#c45529,#ffbe65)':'linear-gradient(0deg,#087dc4,#24e7d0)';
@@ -91,7 +91,7 @@ function draw(id,key){
  for(let i=0;i<=4;i++){let v=top*i/4,y=Y(v);ctx.strokeStyle='#1a3f5b';ctx.beginPath();ctx.moveTo(l,y);ctx.lineTo(W-rr,y);ctx.stroke();ctx.fillText(fmt(v,0),l-8,y+3);}
  ctx.textAlign='center';for(let i=0;i<=3;i++){let x=l+i*w/3;ctx.fillText(time(new Date(start+i*span/3).toISOString()),x,H-7);}
  if(key==='level'){ctx.strokeStyle='#ff3980';ctx.setLineDash([6,5]);ctx.beginPath();ctx.moveTo(l,Y(20));ctx.lineTo(W-rr,Y(20));ctx.stroke();ctx.setLineDash([]);}
- const gap=data.cloud?60:5;ctx.strokeStyle=key==='level'?'#aa55f3':'#0ee6c8';ctx.fillStyle=ctx.strokeStyle;ctx.lineWidth=2;
+ const gap=data.cloud?60:10;ctx.strokeStyle=key==='level'?'#aa55f3':'#0ee6c8';ctx.fillStyle=ctx.strokeStyle;ctx.lineWidth=2;
  let prev=null;for(const r of rows){if(!Number.isFinite(r[key])){prev=null;continue;}const x=X(r),y=Y(r[key]);if(prev&&Date.parse(r.timestamp)-Date.parse(prev.timestamp)<=gap*1000){ctx.beginPath();ctx.moveTo(X(prev),Y(prev[key]));ctx.lineTo(x,y);ctx.stroke();}ctx.beginPath();ctx.arc(x,y,2,0,Math.PI*2);ctx.fill();prev=r;}
  if(!vals.length){ctx.fillStyle='#98c0e6';ctx.fillText('No valid readings',W/2,H/2);}
 }

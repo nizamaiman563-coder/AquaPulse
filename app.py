@@ -5,6 +5,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 from telemetry import decode_feed, age_seconds
+from mqtt_live import Subscriber
 
 BASE=Path(__file__).resolve().parent
 HTML=(BASE/'aquapulse_dashboard.html').read_text(encoding='utf-8')
@@ -31,28 +32,46 @@ def cloud_config():
         s=st.secrets['thingspeak']; return str(s['channel_id']),str(s['read_api_key'])
     except (FileNotFoundError,KeyError,TypeError): return None
 
-def hardware_html(rows,source,page,note):
-    fresh=bool(rows and -5<=age_seconds(rows[-1])<=60)
+def hardware_html(rows,source,page,note,connected=True):
+    fresh=bool(connected and rows and -5<=age_seconds(rows[-1])<=(60 if source=="ThingSpeak history" else 10))
     if not fresh and rows: note+=' · last sample stale'
     if not rows: note+=' · waiting for data'
     # Strict validation and JSON escaping: do not inject user strings as executable HTML.
-    payload=json.dumps({'rows':rows,'fresh':fresh,'cloud':source=='Online hardware','page':page,'note':note},allow_nan=False).replace('<','\\u003c')
+    payload=json.dumps({'rows':rows,'fresh':fresh,'cloud':source=='ThingSpeak history','page':page,'note':note},allow_nan=False).replace('<','\\u003c')
     return HTML.split('<script>',1)[0]+'<script>window.AQUAPULSE_DATA='+payload+';\n'+ACTUAL+'</script></body></html>'
 
-mode=st.radio('AquaPulse data source',['Simulation','Online hardware'],index=1,horizontal=True)
+@st.cache_resource(show_spinner=False)
+def mqtt_subscriber(host,port,user,password,topic,ca):
+    return Subscriber(host,port,user,password,topic,ca)
+
+
+def mqtt_config():
+    s=st.secrets['mqtt']
+    return (str(s['host']),int(s.get('port',8883)),str(s['username']),
+            str(s['password']),str(s['topic']),str(s['ca_pem']))
+
+mode=st.radio('AquaPulse V6 data source',['Simulation','Real-time MQTT','ThingSpeak history'],index=1,horizontal=True)
 if mode=='Simulation':
     components.html(HTML,height=955,scrolling=True)
 else:
     page=st.radio('Hardware view',['Overview','Performance Analysis','Fault status'],horizontal=True)
     page_id={'Overview':'overview','Performance Analysis':'analysis','Fault status':'lab'}[page]
-    @st.fragment(run_every=5)
+    @st.fragment(run_every=1 if mode=='Real-time MQTT' else 5)
     def live_view():
-        rows=[];note='ESP32 Wi-Fi · ThingSpeak uploads about every 20 seconds'
-        try:
-            cfg=cloud_config()
-            if cfg: rows=cloud_read(*cfg)
-            else: st.info('Configure [thingspeak] channel_id and read_api_key in Streamlit secrets.');note='Cloud not configured'
-        except (requests.RequestException,ValueError,TypeError,OSError,KeyError):
-            st.warning('Telemetry unavailable. Check ESP32 Wi-Fi, ThingSpeak and read-key configuration.');note='Read failed'
-        components.html(hardware_html(rows,mode,page_id,note),height=955,scrolling=True)
+        rows=[]; connected=False; note='Waiting for data'
+        if mode=='Real-time MQTT':
+            try:
+                sub=mqtt_subscriber(*mqtt_config())
+                rows,status,connected=sub.snapshot()
+                note='ESP32 · MQTT · '+status
+            except (FileNotFoundError,KeyError,TypeError,ValueError,OSError):
+                note='MQTT configuration missing or invalid'; st.info('Check [mqtt] secrets, including the broker CA certificate.')
+        else:
+            try:
+                cfg=cloud_config()
+                if cfg: rows=cloud_read(*cfg); connected=True; note='ThingSpeak historical samples · slower updates'
+                else: note='ThingSpeak not configured'; st.info('Optional: configure [thingspeak] secrets.')
+            except (requests.RequestException,ValueError,TypeError,OSError,KeyError):
+                note='ThingSpeak read failed'; st.warning('Historical telemetry unavailable.')
+        components.html(hardware_html(rows,mode,page_id,note,connected),height=955,scrolling=True)
     live_view()
